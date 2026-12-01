@@ -22,7 +22,21 @@ assert.equal(run('tutDur(65)'), '1:05'); assert.equal(run('tutDur(23.6)'), '0:24
   assert.match(d, /2\. Meu dia/); assert.match(d, /rascunho/); assert.match(d, /Vídeo ainda não enviado/);
   assert.match(d, /⬆ Enviar vídeo<input type="file" accept="video\/mp4" hidden data-c="tutArquivo" data-arq="02\.mp4">/);
   assert.match(d, /data-a="tutPublicar" data-id="2">Publicar/); assert.match(d, /data-a="tutPublicar" data-id="1">Ocultar/);
-  run('TUT.lista = []; dono = false');
+  // 01/12: pedido que falha inteiro (nenhum arquivo no bucket) não pode deixar a tela pedindo de novo sem parar.
+  run(`TUT.urls = {}; TUT.semArquivo = {}; var pedidos = 0, renders = 0; render = () => { renders++; vTutoriais(); };
+    sb = { storage: { from: () => ({ createSignedUrls: async () => { pedidos++; return { data: null, error: { message: 'Object not found' } }; } }) } };`);
+  run('vTutoriais()');
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(run('pedidos'), 1, 'um pedido só'); assert.ok(run('renders') <= 2, 'sem laço de redesenho');
+  assert.match(run('vTutoriais()'), /Vídeo ainda não enviado/);
+  // enquanto o pedido está em andamento, redesenhar não dispara outro nem entra em laço
+  run(`TUT.semArquivo = {}; pedidos = 0; renders = 0; var solta; sb = { storage: { from: () => ({ createSignedUrls: () => { pedidos++; return new Promise(r => { solta = () => r({ data: [] }); }); } }) } };`);
+  run('vTutoriais(); vTutoriais(); vTutoriais()');
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(run('pedidos'), 1); assert.equal(run('renders'), 0, 'nada redesenha enquanto espera');
+  run('solta()'); await new Promise(r => setTimeout(r, 20));
+  assert.equal(run('renders'), 1);
+  run('render = () => {}; TUT.lista = []; dono = false');
   assert.match(run('vTutoriais()'), /Nenhum tutorial publicado ainda/);
   console.log('✔ tutoriais.cjs');
 })().catch(e => { console.error(e); process.exit(1); });
