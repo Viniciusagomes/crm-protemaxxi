@@ -13,12 +13,15 @@ async function carregarTutoriais(forcar) {
 /** Links assinados (1 h) dos vídeos que ainda não têm link; o arquivo que não existe no bucket fica marcado. */
 async function tutUrls(lista) {
   const falta = lista.filter(t => !TUT.urls[t.arquivo] && !TUT.semArquivo[t.arquivo]);
-  if (!falta.length || TUT.pedindo) return;
+  if (!falta.length || TUT.pedindo) return false;
   TUT.pedindo = true;
   try {
-    const { data } = await sb.storage.from('tutoriais').createSignedUrls(falta.map(t => t.arquivo), 3600);
+    // Pedido que falha inteiro (ex.: nenhum arquivo no bucket) marca todos como sem arquivo: assim não pede de novo sem parar.
+    let data = null;
+    try { ({ data } = await sb.storage.from('tutoriais').createSignedUrls(falta.map(t => t.arquivo), 3600)); } catch (e) { data = null; }
     for (const [i, t] of falta.entries()) { const u = data?.[i]?.signedUrl; if (u) TUT.urls[t.arquivo] = u; else TUT.semArquivo[t.arquivo] = true; }
   } finally { TUT.pedindo = false; }
+  return true;
 }
 /** Duração curta: 1:05. Exportada para o teste. */
 const tutDur = s => !s ? '' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
@@ -27,7 +30,7 @@ function vTutoriais() {
   const cab = topo('Tutoriais', 'Vídeos curtos de cada tela da Intranet, com exemplos fictícios. Assista na ordem ou vá direto à tela que precisa.');
   if (!TUT.lista) { if (!TUT.carregando) carregarTutoriais().then(render).catch(e => avisar(e.message)); return cab + `<div class="card">${esqueleto(4, 3)}</div>`; }
   const dono = ehDono(), l = TUT.lista.filter(t => t.publicado || dono);
-  if (l.some(t => !TUT.urls[t.arquivo] && !TUT.semArquivo[t.arquivo])) tutUrls(l).then(render).catch(() => {});
+  if (!TUT.pedindo && l.some(t => !TUT.urls[t.arquivo] && !TUT.semArquivo[t.arquivo])) tutUrls(l).then(r => { if (r) render(); }).catch(() => {});
   const card = t => {
     const url = TUT.urls[t.arquivo], sem = TUT.semArquivo[t.arquivo];
     const player = url ? `<video controls preload="metadata" playsinline src="${esc(url)}#t=0.6" style="width:100%;aspect-ratio:16/9;border-radius:10px;background:#0b1220;display:block"></video>`
